@@ -1,0 +1,35 @@
+# ── Données personnelles — NE JAMAIS COMMITER ────────────────────────────────
+# config.py contient le nom du logement, la liste des pièces et les
+# friendly_name des appareils Zigbee : partir de config.example.py.
+config.py
+
+# data/ contient cache.db (tout l'historique du logement : températures,
+# consommation électrique, appareils du LAN) et le fichier texte des moyennes
+# météo journalières, qui trahit la localisation.
+# Les DEUX formes sont nécessaires : "data/" ne couvre que le répertoire, et
+# dans un déploiement où data est un LIEN SYMBOLIQUE vers un répertoire partagé
+# entre les services, git committerait le lien — donc un chemin absolu contenant
+# le nom d'utilisateur.
+data
+data/
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# ── Tests / outillage ─────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ── Éditeurs / OS ─────────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+.DS_Store

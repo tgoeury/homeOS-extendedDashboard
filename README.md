@@ -23,6 +23,7 @@ comparaisons intérieur/extérieur, corrélation consommation ↔ météo.
 - [Utilisation](#utilisation)
 - [Backfill des données météo](#backfill-des-données-météo)
 - [Docker](#docker)
+- [Intégration continue](#intégration-continue)
 - [Structure du code](#structure-du-code)
 - [Performances sur Raspberry Pi](#performances-sur-raspberry-pi)
 - [Tests](#tests)
@@ -260,17 +261,31 @@ la retélécharger coûterait des appels API.
 
 ## Docker
 
-```bash
-docker build -t homeos-extended-dashboard .
+Une image multi-arch (`linux/amd64`, `linux/arm64`) est publiée automatiquement sur
+GitHub Container Registry à chaque push — voir [Intégration continue](#intégration-continue) :
 
+```bash
 docker run -d --name homeos-extended-dashboard \
   -p 8070:8070 \
   -v $(pwd)/config.py:/app/config.py:ro \
   -v /chemin/partagé/homeos-data:/app/data \
-  homeos-extended-dashboard
+  ghcr.io/<utilisateur>/<dépôt>:latest
 ```
 
-Image multi-arch (`linux/amd64`, `linux/arm64`), aucune dépendance système.
+Ou construite localement :
+
+```bash
+docker build -t homeos-extended-dashboard .
+```
+
+Aucune dépendance système. `config.py` et le contenu de `data/` sont exclus de l'image
+par [`.dockerignore`](.dockerignore) : ils se montent au lancement.
+
+**Droits sur le volume `data`.** Le conteneur tourne en `appuser` (uid 1000) : le
+répertoire hôte doit lui être accessible en écriture. Si l'hôte utilise un autre uid,
+soit on aligne le propriétaire (`chown 1000:1000 /chemin/partagé/homeos-data`), soit on
+lance avec `--user "$(id -u):$(id -g)"`. Sans quoi le dashboard démarre mais reste vide,
+avec un `DataCache: schéma non créé` dans les logs.
 
 ⚠️ **Le volume `data` se monte en lecture-écriture, pas en `:ro`.** Non parce que le
 dashboard modifierait les données — il ne fait que lire — mais parce que `cache.db` est
@@ -278,6 +293,43 @@ en mode WAL : SQLite doit pouvoir écrire `cache.db-wal` et `cache.db-shm` même
 simple lecture. Avec `:ro`, toute requête échoue sur *attempt to write a readonly
 database*. (L'option `immutable=1` contournerait l'erreur mais suppose un fichier figé,
 ce qui est faux tant que `data_broker` écrit.)
+
+---
+
+## Intégration continue
+
+[`.github/workflows/docker.yml`](.github/workflows/docker.yml) construit et publie
+l'image. **Aucun secret à configurer** : `GITHUB_TOKEN` suffit pour `ghcr.io`.
+
+| Événement | Effet |
+|-----------|-------|
+| push sur `main`/`master` | publie `:latest` et `:<sha court>` |
+| tag `v1.2.3` | publie `:1.2.3`, `:1.2`, `:1` et `:latest` |
+| pull request | construit les deux architectures et teste, **sans publier** |
+| `workflow_dispatch` | comme un push |
+
+Deux jobs, le second dépendant du premier :
+
+1. **`pytest`** — la suite complète, plus une seconde passe sous `Asia/Kolkata` et
+   `Australia/Lord_Howe` (le runner est en UTC, ces fuseaux couvrent les décalages non
+   entiers). `config.py` est recréé depuis le modèle, puisqu'il n'est pas versionné.
+2. **`build & push`** — QEMU + Buildx, puis dans l'ordre :
+   - build `amd64` chargé localement, pour pouvoir **lancer** l'image ;
+   - **test de démarrage** : gunicorn doit répondre 200, la page doit contenir le
+     titre `HomeOS Extended v…` (preuve que `config.py` a été lu et le layout
+     construit), et le démarrage doit être **exempt de WARNING/ERROR** — sans quoi une
+     base inaccessible passerait inaperçue et le dashboard serait vide ;
+   - **contrôle de fuite** : `config.py` absent de l'image et `/app/data` vide ;
+   - build multi-arch final et publication.
+
+Le cache Buildx (`type=gha`) est partagé entre les deux builds : la variante `amd64`
+n'est pas reconstruite pour la publication.
+
+Le premier push crée un paquet **privé**. Le rendre public se fait une fois, dans
+*Settings → Packages* du dépôt.
+
+Pour un Raspberry Pi en OS 32 bits (Raspberry Pi OS armhf), ajouter `linux/arm/v7` à la
+variable `PLATFORMS` en tête de workflow — au prix d'un build QEMU supplémentaire.
 
 ---
 
@@ -294,6 +346,7 @@ modules/
   theme.py                    palette, typographies, thème Plotly
   geo_iso.py                  table ISO-2 → ISO-3 pour la choroplèthe
 assets/cyberpunk.css          feuille de style (chargée automatiquement par Dash)
+.github/workflows/docker.yml  CI : tests, build multi-arch, publication sur ghcr.io
 tools/
   fetch_weather_history.py    backfill météo (le seul script à sortir du LAN)
   import_weather_daily.py     import texte → base, stand-alone

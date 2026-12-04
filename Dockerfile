@@ -45,4 +45,9 @@ USER appuser
 
 EXPOSE 8070
 
+# /health : convention du portail homeOS (cf. portal/README.md). Pas de curl
+# dans l'image slim : la sonde passe par Python.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8070/health', timeout=4)" || exit 1
+
 CMD ["gunicorn", "app:server", "-b", "0.0.0.0:8070", "-w", "1", "--timeout", "300"]

@@ -49,6 +49,38 @@ def list_rooms(scope: str = "all") -> list[tuple[str, str, str]]:
     return [r for r in rooms if is_outdoor_room(r[0]) is want_outdoor]
 
 
+def _sensor_type(sensor: tuple) -> str:
+    """
+    sensor_type d'un capteur de CFG.ROOMS ("room" par défaut). Les champs
+    optionnels landing_pos (int) et sensor_type (str) suivent l'unité et sont
+    reconnus par leur type, pas par leur position — même règle que
+    main_dashboard/modules/dashboard_layout.py::_resolve_sensor.
+    """
+    for opt in sensor[5:]:
+        if isinstance(opt, str):
+            return opt
+    return "room"
+
+
+def list_appliances() -> list[tuple[str, str, str]]:
+    """
+    [(appliance_id, label, room_name), …] — capteurs d'électroménager (frigo,
+    congélateur…), c.-à-d. les capteurs de CFG.ROOMS dont le sensor_type n'est
+    pas "room", dans l'ordre de config.py.
+
+    appliance_id est le sensor_id privé de son suffixe de champ ("frigo-temp" →
+    "frigo") : un appareil a ses propres séries sensor_<appliance_id>_<champ>,
+    distinctes de celles de la pièce qui l'héberge (cf. ZIGBEE_DEVICES
+    {"room": "frigo"} côté data_broker). Même convention que main_dashboard.
+    """
+    return [
+        (sensor[0].rsplit("-", 1)[0], sensor[1], room_name)
+        for _, room_name, _, sensors in CFG.ROOMS
+        for sensor in sensors
+        if _sensor_type(sensor) != "room"
+    ]
+
+
 def list_plants() -> list[tuple[str, str]]:
     """
     [(plant_id, label), …] — plant_id vient de CFG.ZIGBEE_DEVICES (clé "plant"),
@@ -81,7 +113,9 @@ def _read_series(name: str, since_ts: float | None = None,
 
 def room_series(room_id: str, field: str, since_ts: float | None = None,
                 until_ts: float | None = None) -> list[tuple[float, float]]:
-    """Série capteur (temperature/humidity) pour une pièce, ex. sensor_salon_temperature."""
+    """Série capteur (temperature/humidity) pour une pièce, ex. sensor_salon_temperature.
+    Sert aussi aux appareils (appliance_id de list_appliances), qui suivent le même
+    nommage : sensor_frigo_temperature."""
     return _read_series(f"sensor_{room_id}_{field}", since_ts, until_ts)
 
 

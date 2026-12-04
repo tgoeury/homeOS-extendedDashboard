@@ -18,6 +18,7 @@ ROOMS = ext_data.list_rooms()
 ROOMS_INDOOR = ext_data.list_rooms("indoor")
 ROOMS_OUTDOOR = ext_data.list_rooms("outdoor")
 PLANTS = ext_data.list_plants()
+APPLIANCES = ext_data.list_appliances()
 
 
 # ── Topbar ─────────────────────────────────────────────────────────────────────
@@ -100,15 +101,28 @@ def _sec_title(text: str) -> html.Div:
 
 # ── Contrôles réutilisables ─────────────────────────────────────────────────
 
-def _room_dropdown(dd_id: str, rooms: list | None = None, multi: bool = True) -> dcc.Dropdown:
-    rooms = ROOMS if rooms is None else rooms
+def _sensor_dropdown(dd_id: str, items: list[tuple[str, str]]) -> dcc.Dropdown:
+    """
+    Sélecteur multiple de l'onglet Capteurs, tout sélectionné au départ.
+    clearable=True : la croix du dropdown vide la sélection d'un clic, et la
+    dernière valeur peut être retirée — avec clearable=False, Dash interdisait de
+    descendre sous un élément sélectionné. Les callbacks traitent la liste vide.
+    """
     return dcc.Dropdown(
         id=dd_id,
-        options=[{"label": name, "value": rid} for rid, name, _ in rooms],
-        value=[rid for rid, _, _ in rooms] if multi else (rooms[0][0] if rooms else None),
-        multi=multi, clearable=False,
+        options=[{"label": label, "value": value} for value, label in items],
+        value=[value for value, _ in items],
+        multi=True, clearable=True,
         style={"minWidth": "220px", "fontFamily": FONT_MONO, "color": "#000"},
     )
+
+
+def _room_dropdown(dd_id: str, rooms: list) -> dcc.Dropdown:
+    return _sensor_dropdown(dd_id, [(rid, name) for rid, name, _ in rooms])
+
+
+def _appliance_dropdown(dd_id: str) -> dcc.Dropdown:
+    return _sensor_dropdown(dd_id, [(aid, label) for aid, label, _ in APPLIANCES])
 
 
 def _plant_dropdown(dd_id: str) -> dcc.Dropdown:
@@ -193,6 +207,16 @@ def _page_accueil() -> html.Div:
 
 # ── Page Capteurs (température / humidité) ──────────────────────────────────
 
+def _appliance_only(component: html.Div) -> html.Div:
+    """
+    Masque un bloc électroménager quand config.py ne déclare aucun appareil. Le
+    composant reste dans le layout : les callbacks de l'onglet le ciblent.
+    """
+    if not APPLIANCES:
+        component.style = {**(component.style or {}), "display": "none"}
+    return component
+
+
 def _page_capteurs() -> html.Div:
     now = datetime.now()
     return html.Div([
@@ -200,6 +224,7 @@ def _page_capteurs() -> html.Div:
         _controls_row(
             _control_group("Pièces (intérieur)", _room_dropdown("cap-recent-rooms", ROOMS_INDOOR)),
             _control_group("Zones (extérieur)", _room_dropdown("cap-recent-ext-rooms", ROOMS_OUTDOOR)),
+            _appliance_only(_control_group("Électroménager", _appliance_dropdown("cap-recent-appliances"))),
             _control_group("Depuis", dcc.Input(id="cap-recent-start", type="datetime-local",
                             value=(now - timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M"))),
             _control_group("Jusqu'à", dcc.Input(id="cap-recent-end", type="datetime-local",
@@ -208,6 +233,9 @@ def _page_capteurs() -> html.Div:
         html.Div([
             _graph_card("Température (°C)", "cap-recent-temp-graph"),
             _graph_card("Humidité (%)",      "cap-recent-humidity-graph"),
+            # Graphe à part : à -18 °C, le congélateur écraserait l'échelle des pièces.
+            _appliance_only(_graph_card("Électroménager — température (°C)",
+                                        "cap-recent-appliances-graph")),
         ], style={"display": "grid", "gridTemplateColumns": "repeat(auto-fit, minmax(360px, 1fr))",
                   "gap": "16px", "marginBottom": "20px"}),
 
@@ -215,6 +243,7 @@ def _page_capteurs() -> html.Div:
         _controls_row(
             _control_group("Pièces (intérieur)", _room_dropdown("cap-hist-rooms", ROOMS_INDOOR)),
             _control_group("Zones (extérieur)", _room_dropdown("cap-hist-ext-rooms", ROOMS_OUTDOOR)),
+            _appliance_only(_control_group("Électroménager", _appliance_dropdown("cap-hist-appliances"))),
             _control_group("Depuis", dcc.DatePickerSingle(
                 id="cap-hist-start", date=(now - timedelta(days=30)).date(),
                 display_format="DD/MM/YYYY")),
@@ -224,6 +253,8 @@ def _page_capteurs() -> html.Div:
         html.Div([
             _graph_card("Température (°C) — intérieur vs extérieur", "cap-hist-temp-graph", height=320),
             _graph_card("Humidité (%) — intérieur vs extérieur",     "cap-hist-humidity-graph", height=320),
+            _appliance_only(_graph_card("Électroménager — température (°C)",
+                                        "cap-hist-appliances-graph", height=320)),
         ], style={"display": "grid", "gridTemplateColumns": "repeat(auto-fit, minmax(360px, 1fr))",
                   "gap": "16px", "marginBottom": "20px"}),
 
@@ -239,6 +270,11 @@ def _page_capteurs() -> html.Div:
                 html.Div(id="cap-latest-ext-list",
                          style={"display": "flex", "flexDirection": "column", "gap": "4px"}),
             ], style=card_style(accent=CP["orange"])),
+            _appliance_only(html.Div([
+                _sec_title("Électroménager"),
+                html.Div(id="cap-latest-appliances-list",
+                         style={"display": "flex", "flexDirection": "column", "gap": "4px"}),
+            ], style=card_style(accent=CP["cyan"]))),
         ], style={"display": "grid", "gridTemplateColumns": "repeat(auto-fit, minmax(360px, 1fr))",
                   "gap": "16px"}),
     ], id="page-capteurs", style={"padding": "16px", "display": "none", "flexDirection": "column",

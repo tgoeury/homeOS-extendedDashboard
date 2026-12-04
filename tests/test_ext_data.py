@@ -208,6 +208,30 @@ class TestListRooms:
             ext_data.list_rooms("dehors")
 
 
+class TestListAppliances:
+    def test_none_without_furniture_sensor(self, cfg):
+        assert ext_data.list_appliances() == []
+
+    def test_furniture_sensors_with_suffix_stripped(self, cfg):
+        cfg.ROOMS = ROOMS_FIXTURE + [
+            ("cuisine", "Cuisine", "green", [
+                ("cuisine-temp", "Température", "--°C", "green", "u", 2),
+                ("frigo-temp", "Frigo", "--°C", "green", "u", "furniture"),
+                ("congelateur-temp", "Congélateur", "--°C", "green", "u", 0, "furniture"),
+            ]),
+        ]
+        assert ext_data.list_appliances() == [
+            ("frigo", "Frigo", "Cuisine"),
+            ("congelateur", "Congélateur", "Cuisine"),
+        ]
+
+    def test_explicit_room_type_is_not_an_appliance(self, cfg):
+        cfg.ROOMS = [("salon", "Salon", "cyan", [
+            ("salon-temp", "Température", "--°C", "cyan", "u", "room"),
+        ])]
+        assert ext_data.list_appliances() == []
+
+
 class TestListPlants:
     def test_resolves_label_from_rooms(self, cfg):
         assert ext_data.list_plants() == [("salon-plant", "Ficus")]

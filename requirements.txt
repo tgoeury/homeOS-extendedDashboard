@@ -1,9 +1,11 @@
 # HomeOS extended_dashboard — dépendances Python
 # pip install -r requirements.txt
 #
-# Aucune connexion externe : pas de paho-mqtt/nmap/plexapi/onnxruntime ici,
-# extended_dashboard ne fait que lire data/cache.db.
+# Pas de nmap/plexapi/onnxruntime ici : extended_dashboard ne fait que lire
+# data/cache.db. Seule connexion externe : l'annonce MQTT au portail homeOS
+# (paho-mqtt, via homeos_announce.py).
 
 dash>=4.3.0
 gunicorn>=21.2
+paho-mqtt>=1.6     # annonce au portail homeOS (homeos_announce.py)
 plotly>=5.22

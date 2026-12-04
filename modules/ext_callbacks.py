@@ -15,7 +15,7 @@ from dash.exceptions import PreventUpdate
 import config as CFG
 from modules import ext_data
 from modules.data_cache import data_cache
-from modules.ext_layout import PAGE_IDS, PLANTS, ROOMS, ROOMS_INDOOR, ROOMS_OUTDOOR
+from modules.ext_layout import APPLIANCES, PAGE_IDS, PLANTS, ROOMS, ROOMS_INDOOR, ROOMS_OUTDOOR
 from modules.geo_iso import ISO2_TO_ISO3
 from modules.theme import CP, FONT_MONO, PLOTLY_THEME, WORLDMAP_HEIGHT
 
@@ -26,6 +26,9 @@ BLUE      = "#00b4d8"          # couleur "sous le p75", identique au dashboard h
 # d'EXT_COLOR, ce qui les distingue en bloc des pièces intérieures.
 EXT_PALETTE = [EXT_COLOR, "#ffa94d", "#ff8fab", "#c77dff"]
 WX_COLOR  = "#c8c8d8"          # météo OpenMeteo : référence API, pas un capteur
+# Électroménager : config.py leur donne souvent le même accent que la pièce
+# (frigo et congélateur en "green") — on leur attribue une palette propre.
+APPLIANCE_PALETTE = [CP["cyan"], "#7b9cff", CP["green"], CP["yellow"]]
 # Chandeliers extérieurs : tracés sous les intérieurs et atténués, pour servir de
 # repère de fond sans masquer les mesures du logement.
 CANDLE_OUTDOOR_OPACITY = 0.35
@@ -283,6 +286,40 @@ def update_capteurs_recent(_n, room_ids, ext_room_ids, start_s, end_s, active_pa
     return fig_temp, fig_hum
 
 
+def _selected_appliances(appliance_ids: list[str] | None) -> list[tuple[str, str, str]]:
+    """[(appliance_id, libellé, couleur), …] des appareils cochés, dans l'ordre de
+    config.py — la couleur suit la position dans APPLIANCES, pas dans la sélection,
+    pour qu'un appareil garde sa teinte quand on en décoche un autre."""
+    chosen = set(appliance_ids or [])
+    return [
+        (aid, label, APPLIANCE_PALETTE[i % len(APPLIANCE_PALETTE)])
+        for i, (aid, label, _) in enumerate(APPLIANCES) if aid in chosen
+    ]
+
+
+@callback(
+    Output("cap-recent-appliances-graph", "figure"),
+    Input("interval-main", "n_intervals"),
+    Input("cap-recent-appliances", "value"),
+    Input("cap-recent-start", "value"),
+    Input("cap-recent-end", "value"),
+    Input("active-page-store", "data"),
+)
+def update_capteurs_recent_appliances(_n, appliance_ids, start_s, end_s, active_page):
+    # Callback distinct de update_capteurs_recent : (dé)cocher un appareil ne
+    # relit pas les séries de toutes les pièces.
+    if active_page != "capteurs" or not APPLIANCES:
+        raise PreventUpdate
+    now = datetime.now()
+    start_ts = _parse_dt_local(start_s, now - timedelta(hours=24)).timestamp()
+    end_ts   = _parse_dt_local(end_s, now).timestamp()
+    traces = []
+    for aid, label, color in _selected_appliances(appliance_ids):
+        traces += _pts_to_trace(label, color, ext_data.room_series(
+            aid, "temperature", since_ts=start_ts, until_ts=end_ts))
+    return _line_figure(traces, y_suffix="°C")
+
+
 # ── Onglet Capteurs — historique (chandeliers) ─────────────────────────────────
 
 @callback(
@@ -326,11 +363,37 @@ def update_capteurs_hist(_n, room_ids, ext_room_ids, start_d, end_d, active_page
     return _fig("temperature", "°C"), _fig("humidity", "%")
 
 
+@callback(
+    Output("cap-hist-appliances-graph", "figure"),
+    Input("interval-main", "n_intervals"),
+    Input("cap-hist-appliances", "value"),
+    Input("cap-hist-start", "date"),
+    Input("cap-hist-end", "date"),
+    Input("active-page-store", "data"),
+)
+def update_capteurs_hist_appliances(_n, appliance_ids, start_d, end_d, active_page):
+    if active_page != "capteurs" or not APPLIANCES:
+        raise PreventUpdate
+    today = datetime.now().date()
+    start = _day_bounds(start_d, today - timedelta(days=30))
+    end   = _day_bounds(end_d, today)
+    start_ts = datetime(start.year, start.month, start.day).timestamp()
+    end_ts   = (datetime(end.year, end.month, end.day) + timedelta(days=1)).timestamp()
+    # Une série de bougies par appareil, sans fusion : agréger frigo (+4 °C) et
+    # congélateur (-18 °C) dans les mêmes bougies ne mesurerait rien.
+    return _candlestick_figure([
+        (label, color, ext_data.aggregate_daily_ohlc(ext_data.room_series(
+            aid, "temperature", since_ts=start_ts, until_ts=end_ts)), 1.0)
+        for aid, label, color in _selected_appliances(appliance_ids)
+    ], y_suffix="°C")
+
+
 # ── Onglet Capteurs — dernières mesures ────────────────────────────────────────
 
 @callback(
     Output("cap-latest-list", "children"),
     Output("cap-latest-ext-list", "children"),
+    Output("cap-latest-appliances-list", "children"),
     Input("interval-main", "n_intervals"),
     Input("active-page-store", "data"),
 )
@@ -338,11 +401,16 @@ def update_capteurs_latest(_n, active_page):
     if active_page != "capteurs":
         raise PreventUpdate
 
-    def _rows(rooms: list[tuple[str, str, str]], colors: list[str] | None) -> list[html.Div]:
+    room_fields = (("temperature", "Température", "°C"), ("humidity", "Humidité", "%"))
+    # Les sondes d'électroménager (SNZB-02LD) ne mesurent que la température.
+    appliance_fields = (("temperature", "Température", "°C"),)
+
+    def _rows(rooms: list[tuple[str, str, str]], colors: list[str] | None,
+              fields: tuple = room_fields) -> list[html.Div]:
         rows = []
         for i, (rid, name, accent) in enumerate(rooms):
             color = colors[i % len(colors)] if colors else CP.get(accent, accent)
-            for field, label, unit in (("temperature", "Température", "°C"), ("humidity", "Humidité", "%")):
+            for field, label, unit in fields:
                 entry = ext_data.latest_value(f"sensor_{rid}_{field}")
                 if entry:
                     val_str = f"{entry['value']:.1f}{unit}"
@@ -352,7 +420,8 @@ def update_capteurs_latest(_n, active_page):
                 rows.append(_latest_row(f"{name} · {label}", val_str, ts_str, color))
         return rows
 
-    return _rows(ROOMS_INDOOR, None), _rows(ROOMS_OUTDOOR, EXT_PALETTE)
+    return (_rows(ROOMS_INDOOR, None), _rows(ROOMS_OUTDOOR, EXT_PALETTE),
+            _rows(APPLIANCES, APPLIANCE_PALETTE, appliance_fields))
 
 
 def _latest_row(label: str, value: str, ts_str: str, color: str) -> html.Div:

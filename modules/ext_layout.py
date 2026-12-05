@@ -1,7 +1,7 @@
 """
 HomeOS extended_dashboard — modules/ext_layout.py
 Layout Dash : topbar, navigation 5 onglets, pages statiques.
-Même charte graphique que main_dashboard (modules/theme.py, assets/cyberpunk.css).
+Charte graphique homeOS commune (modules/theme.py → homeos_theme.py, assets/00-homeos-*.css).
 """
 
 from datetime import datetime, timedelta

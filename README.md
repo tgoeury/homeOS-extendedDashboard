@@ -343,9 +343,12 @@ modules/
   ext_callbacks.py            tous les @callback + constructeurs de figures Plotly
   ext_data.py                 couche d'accès aux données + agrégations pures
   data_cache.py               accès SQLite (partagé avec les autres services HomeOS)
-  theme.py                    palette, typographies, thème Plotly
+  theme.py                    thème : réexporte la charte + constantes propres
+  homeos_theme.py             charte graphique homeOS (copie gérée par sync.py)
   geo_iso.py                  table ISO-2 → ISO-3 pour la choroplèthe
-assets/cyberpunk.css          feuille de style (chargée automatiquement par Dash)
+assets/00-homeos-*.css        charte graphique homeOS (jetons + socle), polices dans fonts/
+assets/cyberpunk.css          composants propres (chargé après la charte)
+homeos-theme.lock.json        version et empreintes de la copie de la charte
 .github/workflows/docker.yml  CI : tests, build multi-arch, publication sur ghcr.io
 tools/
   fetch_weather_history.py    backfill météo (le seul script à sortir du LAN)
@@ -471,9 +474,10 @@ logement, en clair.
 - **Moyennes annuelles de température** — moyenne non pondérée des jours disponibles :
   une année partiellement couverte (la première, la courante) n'est pas comparable aux
   autres.
-- **Duplication entre services** — `data_cache.py` et `theme.py` sont recopiés dans les
+- **Duplication entre services** — `data_cache.py` est recopié dans les
   trois services HomeOS, et la table ISO-2 → ISO-3 existe aussi dans `main_dashboard`.
   Ces fichiers gagneraient à devenir un paquet partagé ; en l'état, toute modification
-  doit être répercutée à la main.
+  doit être répercutée à la main. (Le style, lui, vient de la charte homeOS commune,
+  `SmartHome/[prod] homeos_theme`, propagée par son `sync.py`.)
 - **Carte mondiale** — pays de *destination* du trafic DNS, et non de provenance
   (limite de l'API NextDNS), et volume total, pas seulement les requêtes bloquées.
